@@ -106,23 +106,50 @@ async function searchSpotify(query, accessToken) {
       continue;
     }
 
-    return null; // 401, 5xx — fail silently
+    if (res.status === 401) {
+      throw Object.assign(new Error('Unauthorized'), { status: 401 });
+    }
+
+    // 5xx or other non-retriable error — transient failure, do not cache
+    throw Object.assign(new Error(`HTTP ${res.status}`), { transient: true });
   }
 
-  return null; // exhausted retries
+  // exhausted retries (all 429s)
+  throw Object.assign(new Error('Too Many Requests'), { transient: true });
 }
 
 export async function search(artist, title) {
-  const accessToken = await getValidAccessToken();
+  let accessToken = await getValidAccessToken();
   if (!accessToken) return { found: false, url: null };
 
-  const exactUrl = await searchSpotify(`artist:${artist} album:${title}`, accessToken);
-  if (exactUrl) return { found: true, url: exactUrl };
+  async function trySearch() {
+    const exactUrl = await searchSpotify(`artist:${artist} album:${title}`, accessToken);
+    if (exactUrl) return { found: true, url: exactUrl };
+    const fuzzyUrl = await searchSpotify(`${artist} ${title}`, accessToken);
+    if (fuzzyUrl) return { found: true, url: fuzzyUrl };
+    return { found: false, url: null };
+  }
 
-  const fuzzyUrl = await searchSpotify(`${artist} ${title}`, accessToken);
-  if (fuzzyUrl) return { found: true, url: fuzzyUrl };
-
-  return { found: false, url: null };
+  try {
+    return await trySearch();
+  } catch (err) {
+    if (err.status === 401) {
+      // Refresh token and retry once
+      await clearTokens();
+      const newToken = await getValidAccessToken();
+      if (!newToken) return { found: false, url: null };
+      accessToken = newToken;
+      try {
+        return await trySearch();
+      } catch {
+        return { found: false, url: null };
+      }
+    }
+    if (err.transient) {
+      return { found: false, url: null, transient: true };
+    }
+    return { found: false, url: null };
+  }
 }
 
 // ── OAuth helpers ──────────────────────────────────────────────────────────

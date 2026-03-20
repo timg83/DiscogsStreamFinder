@@ -40,7 +40,9 @@ export async function handleSearch(artist, title) {
   if (!authenticated) return { type: 'not_authenticated' };
 
   const result = await activeProvider.search(artist, title);
-  await setCached(artist, title, result.url);
+  if (!result.transient) {
+    await setCached(artist, title, result.url);
+  }
 
   return result.found
     ? { type: 'found', url: result.url }
