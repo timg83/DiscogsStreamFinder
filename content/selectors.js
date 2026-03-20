@@ -35,9 +35,7 @@ export function findListingRows(root = document) {
 }
 
 export function findPriceCell(row) {
-  // Only check specific price cell selectors, not generic fallback
-  const specificSelectors = ['td.item_price', '.item_price'];
-  for (const sel of specificSelectors) {
+  for (const sel of SELECTORS.priceCell) {
     const el = row.querySelector(sel);
     if (el) return el;
   }
