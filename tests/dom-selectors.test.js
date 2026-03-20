@@ -8,30 +8,41 @@ import {
   findPriceCell,
 } from '../content/selectors.js';
 
+// Builds a row with the real Discogs marketplace structure:
+// <a class="item_description_title">Artist - Title (Format)</a>
+function makeMarketplaceRow(text) {
+  const a = document.createElement('a');
+  a.className = 'item_description_title';
+  a.textContent = text;
+  const td = document.createElement('td');
+  td.className = 'item_description';
+  td.appendChild(a);
+  const row = document.createElement('tr');
+  row.appendChild(td);
+  return row;
+}
+
 describe('extractArtist', () => {
-  it('extracts artist from marketplace selector', () => {
-    const a = document.createElement('a');
-    a.textContent = 'The Beatles';
-    const div = document.createElement('div');
-    div.className = 'item_description_title';
-    div.appendChild(a);
-    const row = document.createElement('tr');
-    const td = document.createElement('td');
-    td.appendChild(div);
-    row.appendChild(td);
+  it('extracts artist from combined marketplace link', () => {
+    const row = makeMarketplaceRow('The Beatles - Abbey Road (LP, Album)');
     expect(extractArtist(row)).toBe('The Beatles');
   });
 
-  it('extracts artist from seller profile selector', () => {
+  it('extracts artist when title has no format suffix', () => {
+    const row = makeMarketplaceRow('Pink Floyd - The Wall');
+    expect(extractArtist(row)).toBe('Pink Floyd');
+  });
+
+  it('extracts artist from fallback seller_info selector', () => {
     const span = document.createElement('span');
     span.className = 'artist';
-    span.textContent = 'Pink Floyd';
+    span.textContent = 'Radiohead';
     const td = document.createElement('td');
     td.className = 'seller_info';
     td.appendChild(span);
     const row = document.createElement('tr');
     row.appendChild(td);
-    expect(extractArtist(row)).toBe('Pink Floyd');
+    expect(extractArtist(row)).toBe('Radiohead');
   });
 
   it('returns null when no artist found', () => {
@@ -44,21 +55,22 @@ describe('extractArtist', () => {
 });
 
 describe('extractTitle', () => {
-  it('extracts title from item_description_title (strips artist link)', () => {
-    const a = document.createElement('a');
-    a.textContent = 'The Beatles';
-    const div = document.createElement('div');
-    div.className = 'item_description_title';
-    div.appendChild(a);
-    div.appendChild(document.createTextNode(' - Abbey Road'));
-    const td = document.createElement('td');
-    td.appendChild(div);
-    const row = document.createElement('tr');
-    row.appendChild(td);
+  it('extracts title from combined marketplace link, strips format', () => {
+    const row = makeMarketplaceRow('The Beatles - Abbey Road (LP, Album)');
     expect(extractTitle(row)).toBe('Abbey Road');
   });
 
-  it('extracts title from seller_info', () => {
+  it('strips multiple format groups', () => {
+    const row = makeMarketplaceRow('Nirvana - Nevermind (CD, Album, RE, RM)');
+    expect(extractTitle(row)).toBe('Nevermind');
+  });
+
+  it('returns title when no format group present', () => {
+    const row = makeMarketplaceRow('Pink Floyd - The Wall');
+    expect(extractTitle(row)).toBe('The Wall');
+  });
+
+  it('extracts title from fallback seller_info selector', () => {
     const span = document.createElement('span');
     span.className = 'title';
     span.textContent = 'The Dark Side of the Moon';
@@ -124,11 +136,11 @@ describe('findPriceCell', () => {
     expect(findPriceCell(row).classList.contains('item_price')).toBe(true);
   });
 
-  it('falls back to the row itself when no price cell found', () => {
+  it('falls back to last td when no price cell found', () => {
     const row = document.createElement('tr');
     const td = document.createElement('td');
     td.textContent = 'Only one cell';
     row.appendChild(td);
-    expect(findPriceCell(row)).toBe(row);
+    expect(findPriceCell(row)).toBe(td);
   });
 });
