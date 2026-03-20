@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DiscogsStreamFinder",
   "version": "1.0.0",
-  "description": "Vindt Spotify-albums voor Discogs-listings",
+  "description": "Finds Spotify albums for your Discogs listings. Injects a Play button next to each listing so you can preview before you buy.",
   "permissions": ["storage", "identity"],
   "host_permissions": [
     "https://www.discogs.com/*",

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DiscogsStreamFinder — Privacy Policy</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; color: #333; line-height: 1.6; }
+    h1 { color: #1DB954; }
+    h2 { margin-top: 2em; }
+    code { background: #f4f4f4; padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <h1>DiscogsStreamFinder — Privacy Policy</h1>
+  <p><strong>Last updated:</strong> 2026-03-20</p>
+
+  <h2>What this extension does</h2>
+  <p>DiscogsStreamFinder is a browser extension that detects music listings on Discogs pages and searches for the corresponding album on Spotify. When a match is found, a clickable button is injected next to the listing.</p>
+
+  <h2>Data we collect</h2>
+  <p><strong>We collect no personal data.</strong> The extension does not transmit any information to servers we operate.</p>
+
+  <h2>What the extension reads</h2>
+  <p>The extension reads the <strong>artist name and album title</strong> of Discogs listings visible on the page you are viewing. This information is used solely to search Spotify and is never stored beyond the local cache described below.</p>
+
+  <h2>Local cache</h2>
+  <p>Search results (Spotify album URLs and "not found" markers) are stored locally in your browser using <code>chrome.storage.local</code>. This storage is:</p>
+  <ul>
+    <li>Sandboxed to this extension — no other extension or website can access it.</li>
+    <li>Never transmitted to any external server.</li>
+    <li>Automatically expired after 30 days per entry.</li>
+    <li>Completely deleted when you click <strong>Log out</strong> in the extension popup.</li>
+  </ul>
+
+  <h2>Spotify authentication</h2>
+  <p>The extension uses the <strong>Spotify Web API</strong> with OAuth 2.0 PKCE authentication. When you connect your Spotify account:</p>
+  <ul>
+    <li>Your Spotify access token and refresh token are stored locally in <code>chrome.storage.local</code>.</li>
+    <li>Tokens are never sent to any server other than <code>accounts.spotify.com</code> and <code>api.spotify.com</code>.</li>
+    <li>The extension requests <strong>no Spotify scopes</strong> — it only searches the public Spotify catalog and does not access your playlists, listening history, or any personal Spotify data.</li>
+    <li>Tokens are deleted when you click <strong>Log out</strong>.</li>
+  </ul>
+
+  <h2>Third-party services</h2>
+  <p>The extension communicates directly with:</p>
+  <ul>
+    <li><strong>Spotify Web API</strong> (<code>api.spotify.com</code>, <code>accounts.spotify.com</code>) — to authenticate and search for albums. Spotify's own <a href="https://www.spotify.com/legal/privacy-policy/" target="_blank" rel="noopener">Privacy Policy</a> applies to this communication.</li>
+    <li><strong>Discogs</strong> — the extension only reads the DOM of Discogs pages you visit in your browser. No data is sent to Discogs.</li>
+  </ul>
+
+  <h2>No analytics, no ads, no tracking</h2>
+  <p>DiscogsStreamFinder contains no analytics, advertising, or tracking code of any kind.</p>
+
+  <h2>Open source</h2>
+  <p>The full source code of this extension is available on GitHub, where you can verify these claims.</p>
+
+  <h2>Contact</h2>
+  <p>If you have questions about this privacy policy, please open an issue on the GitHub repository.</p>
+</body>
+</html>
