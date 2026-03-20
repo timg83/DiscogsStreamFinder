@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "DiscogsStreamFinder",
+  "version": "1.0.0",
+  "description": "Vindt Spotify-albums voor Discogs-listings",
+  "permissions": ["storage", "identity"],
+  "host_permissions": [
+    "https://www.discogs.com/*",
+    "https://discogs.com/*",
+    "https://api.spotify.com/*",
+    "https://accounts.spotify.com/*"
+  ],
+  "background": {
+    "service_worker": "dist/background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.discogs.com/*",
+        "https://discogs.com/*"
+      ],
+      "js": ["dist/content.js"]
+    }
+  ],
+  "action": {
+    "default_popup": "popup/popup.html"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["oauth-callback.html"],
+      "matches": ["https://accounts.spotify.com/*"]
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "discogs-stream-finder@example.com",
+      "strict_min_version": "109.0"
+    }
+  }
+}
