@@ -1,0 +1,223 @@
+import { generateCodeVerifier, generateCodeChallenge } from '../utils/pkce.js';
+
+// Replace with your Spotify Developer App client_id (see Task 12)
+export const CLIENT_ID = 'YOUR_SPOTIFY_CLIENT_ID';
+
+const TOKEN_KEYS = {
+  accessToken: 'spotify_access_token',
+  refreshToken: 'spotify_refresh_token',
+  tokenExpiry: 'spotify_token_expiry',
+};
+
+// ── Token storage ──────────────────────────────────────────────────────────
+
+export async function getStoredTokens() {
+  const result = await chrome.storage.local.get(null);
+  return {
+    accessToken: result[TOKEN_KEYS.accessToken] ?? null,
+    refreshToken: result[TOKEN_KEYS.refreshToken] ?? null,
+    tokenExpiry: result[TOKEN_KEYS.tokenExpiry] ?? 0,
+  };
+}
+
+export async function storeTokens({ accessToken, refreshToken, expiresIn }) {
+  await chrome.storage.local.set({
+    [TOKEN_KEYS.accessToken]: accessToken,
+    [TOKEN_KEYS.refreshToken]: refreshToken,
+    [TOKEN_KEYS.tokenExpiry]: Date.now() + expiresIn * 1000,
+  });
+}
+
+export async function clearTokens() {
+  await chrome.storage.local.remove(Object.values(TOKEN_KEYS));
+}
+
+export async function isAuthenticated() {
+  const { accessToken } = await getStoredTokens();
+  return !!accessToken;
+}
+
+// ── Token refresh ──────────────────────────────────────────────────────────
+
+async function getValidAccessToken() {
+  const { accessToken, refreshToken, tokenExpiry } = await getStoredTokens();
+  if (!accessToken) return null;
+  if (Date.now() < tokenExpiry - 60_000) return accessToken; // 1 min buffer
+  if (!refreshToken) { await clearTokens(); return null; }
+
+  try {
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: CLIENT_ID,
+      }),
+    });
+    if (!res.ok) { await clearTokens(); return null; }
+    const data = await res.json();
+    await storeTokens({
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? refreshToken,
+      expiresIn: data.expires_in,
+    });
+    return data.access_token;
+  } catch {
+    return null;
+  }
+}
+
+// ── Spotify API search ─────────────────────────────────────────────────────
+
+async function searchSpotify(query, accessToken) {
+  const url = new URL('https://api.spotify.com/v1/search');
+  url.searchParams.set('q', query);
+  url.searchParams.set('type', 'album');
+  url.searchParams.set('limit', '1');
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let res;
+    try {
+      res = await fetch(url.toString(), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+    } catch {
+      return null; // network error — fail silently
+    }
+
+    if (res.ok) {
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        return null; // malformed response — fail silently
+      }
+      const album = data.albums?.items?.[0];
+      return album ? `https://open.spotify.com/album/${album.id}` : null;
+    }
+
+    if (res.status === 429) {
+      const retryAfter = parseInt(res.headers.get('Retry-After') ?? '1', 10);
+      // Only sleep when there is an explicit non-zero delay to keep tests fast
+      if (retryAfter > 0) {
+        await new Promise((r) => setTimeout(r, retryAfter * 1000 * (attempt + 1)));
+      }
+      continue;
+    }
+
+    return null; // 401, 5xx — fail silently
+  }
+
+  return null; // exhausted retries
+}
+
+export async function search(artist, title) {
+  const accessToken = await getValidAccessToken();
+  if (!accessToken) return { found: false, url: null };
+
+  const exactUrl = await searchSpotify(`artist:${artist} album:${title}`, accessToken);
+  if (exactUrl) return { found: true, url: exactUrl };
+
+  const fuzzyUrl = await searchSpotify(`${artist} ${title}`, accessToken);
+  if (fuzzyUrl) return { found: true, url: fuzzyUrl };
+
+  return { found: false, url: null };
+}
+
+// ── OAuth helpers ──────────────────────────────────────────────────────────
+
+async function exchangeCodeForTokens(code, redirectUri, verifier) {
+  const res = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      client_id: CLIENT_ID,
+      code_verifier: verifier,
+    }),
+  });
+  if (!res.ok) throw new Error(`Token exchange failed: ${res.status}`);
+  const data = await res.json();
+  await storeTokens({
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresIn: data.expires_in,
+  });
+}
+
+async function loginChrome() {
+  const verifier = generateCodeVerifier();
+  const challenge = await generateCodeChallenge(verifier);
+  const redirectUri = chrome.identity.getRedirectURL();
+
+  const authUrl = new URL('https://accounts.spotify.com/authorize');
+  authUrl.searchParams.set('client_id', CLIENT_ID);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('code_challenge_method', 'S256');
+  authUrl.searchParams.set('code_challenge', challenge);
+  authUrl.searchParams.set('scope', '');
+
+  const responseUrl = await chrome.identity.launchWebAuthFlow({
+    url: authUrl.toString(),
+    interactive: true,
+  });
+
+  const url = new URL(responseUrl);
+  const code = url.searchParams.get('code');
+  if (!code) throw new Error('No authorization code in OAuth response');
+  await exchangeCodeForTokens(code, redirectUri, verifier);
+}
+
+async function loginFirefox() {
+  const verifier = generateCodeVerifier();
+  const challenge = await generateCodeChallenge(verifier);
+  const extensionId = browser.runtime.id;
+  const redirectUri = `moz-extension://${extensionId}/oauth-callback.html`;
+
+  const authUrl = new URL('https://accounts.spotify.com/authorize');
+  authUrl.searchParams.set('client_id', CLIENT_ID);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('code_challenge_method', 'S256');
+  authUrl.searchParams.set('code_challenge', challenge);
+  authUrl.searchParams.set('scope', '');
+
+  await chrome.storage.local.set({ pkce_verifier: verifier, pkce_redirect_uri: redirectUri });
+  await browser.tabs.create({ url: authUrl.toString() });
+
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      chrome.runtime.onMessage.removeListener(listener);
+      reject(new Error('OAuth timeout after 2 minutes'));
+    }, 120_000);
+
+    function listener(message) {
+      if (message.type !== 'oauth_callback') return false;
+      clearTimeout(timeout);
+      chrome.runtime.onMessage.removeListener(listener);
+      if (message.error) { reject(new Error(message.error)); return; }
+      exchangeCodeForTokens(message.code, redirectUri, verifier).then(resolve).catch(reject);
+    }
+
+    chrome.runtime.onMessage.addListener(listener);
+  });
+}
+
+export async function login() {
+  if (typeof chrome !== 'undefined' && chrome.identity?.launchWebAuthFlow) {
+    return loginChrome();
+  }
+  return loginFirefox();
+}
+
+export async function logout() {
+  await clearTokens();
+}
+
+// ── Provider interface ─────────────────────────────────────────────────────
+
+export default { name: 'spotify', isAuthenticated, login, logout, search };
