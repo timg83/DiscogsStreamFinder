@@ -71,13 +71,15 @@ async function getValidAccessToken() {
 // ── Spotify API search ─────────────────────────────────────────────────────
 
 /**
+ * Searches the Spotify catalog.
+ * type: 'album' | 'track'
  * Returns { id, artists: [{name}] } on success, null when not found,
  * throws on 401 or transient errors (5xx, exhausted retries).
  */
-async function searchSpotify(query, accessToken) {
+async function searchSpotify(query, type, accessToken) {
   const url = new URL('https://api.spotify.com/v1/search');
   url.searchParams.set('q', query);
-  url.searchParams.set('type', 'album');
+  url.searchParams.set('type', type);
   url.searchParams.set('limit', '1');
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -96,6 +98,10 @@ async function searchSpotify(query, accessToken) {
         data = await res.json();
       } catch {
         return null; // malformed response — fail silently
+      }
+      if (type === 'track') {
+        const track = data.tracks?.items?.[0];
+        return track ? { id: track.id, artists: track.artists ?? [] } : null;
       }
       const album = data.albums?.items?.[0];
       return album ? { id: album.id, artists: album.artists ?? [] } : null;
@@ -138,15 +144,25 @@ export async function search(artist, title) {
   if (!accessToken) return { found: false, url: null };
 
   async function trySearch() {
-    // Exact: both artist and album fields constrained
-    const exact = await searchSpotify(`artist:${artist} album:${title}`, accessToken);
-    if (exact && artistMatches(artist, exact.artists)) {
-      return { found: true, url: `https://open.spotify.com/album/${exact.id}` };
+    // 1. Exact album: both artist and album fields constrained
+    const exactAlbum = await searchSpotify(`artist:${artist} album:${title}`, 'album', accessToken);
+    if (exactAlbum && artistMatches(artist, exactAlbum.artists)) {
+      return { found: true, url: `https://open.spotify.com/album/${exactAlbum.id}` };
     }
-    // Fuzzy: artist field constrained, title is free text
-    const fuzzy = await searchSpotify(`artist:${artist} ${title}`, accessToken);
-    if (fuzzy && artistMatches(artist, fuzzy.artists)) {
-      return { found: true, url: `https://open.spotify.com/album/${fuzzy.id}` };
+    // 2. Fuzzy album: artist field constrained, title is free text
+    const fuzzyAlbum = await searchSpotify(`artist:${artist} ${title}`, 'album', accessToken);
+    if (fuzzyAlbum && artistMatches(artist, fuzzyAlbum.artists)) {
+      return { found: true, url: `https://open.spotify.com/album/${fuzzyAlbum.id}` };
+    }
+    // 3. Exact track: for singles and compilation tracks not available as album
+    const exactTrack = await searchSpotify(`artist:${artist} track:${title}`, 'track', accessToken);
+    if (exactTrack && artistMatches(artist, exactTrack.artists)) {
+      return { found: true, url: `https://open.spotify.com/track/${exactTrack.id}` };
+    }
+    // 4. Fuzzy track
+    const fuzzyTrack = await searchSpotify(`artist:${artist} ${title}`, 'track', accessToken);
+    if (fuzzyTrack && artistMatches(artist, fuzzyTrack.artists)) {
+      return { found: true, url: `https://open.spotify.com/track/${fuzzyTrack.id}` };
     }
     return { found: false, url: null };
   }

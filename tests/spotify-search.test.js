@@ -7,18 +7,21 @@ import {
 } from '../providers/spotify.js';
 
 const MOCK_ALBUM_ID = 'abc123';
+const MOCK_TRACK_ID = 'trk456';
 const MOCK_ALBUM_URL = `https://open.spotify.com/album/${MOCK_ALBUM_ID}`;
+const MOCK_TRACK_URL = `https://open.spotify.com/track/${MOCK_TRACK_ID}`;
 
-// Build a mock Spotify search response with artist names included.
 function albumResponse(albumId, artistName = null) {
   if (!albumId) return JSON.stringify({ albums: { items: [] } });
   return JSON.stringify({
-    albums: {
-      items: [{
-        id: albumId,
-        artists: artistName ? [{ name: artistName }] : [],
-      }],
-    },
+    albums: { items: [{ id: albumId, artists: artistName ? [{ name: artistName }] : [] }] },
+  });
+}
+
+function trackResponse(trackId, artistName = null) {
+  if (!trackId) return JSON.stringify({ tracks: { items: [] } });
+  return JSON.stringify({
+    tracks: { items: [{ id: trackId, artists: artistName ? [{ name: artistName }] : [] }] },
   });
 }
 
@@ -54,42 +57,61 @@ describe('search', () => {
     });
   });
 
-  it('returns found=true and URL on exact match with matching artist', async () => {
+  it('returns album URL on exact album match', async () => {
     fetchMock.mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'The Beatles'));
     const result = await search('The Beatles', 'Abbey Road');
     expect(result.found).toBe(true);
     expect(result.url).toBe(MOCK_ALBUM_URL);
   });
 
-  it('returns found=false when exact match returns wrong artist', async () => {
-    fetchMock
-      .mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Guture'))  // wrong artist
-      .mockResponseOnce(albumResponse(null));                     // fuzzy also fails
-    const result = await search('Gutter Culture', 'Some Album');
-    expect(result.found).toBe(false);
-  });
-
-  it('falls back to fuzzy search when exact returns no results', async () => {
+  it('falls back to fuzzy album when exact returns no results', async () => {
     fetchMock
       .mockResponseOnce(albumResponse(null))
       .mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'The Beatles'));
     const result = await search('The Beatles', 'Abbey Road');
     expect(result.found).toBe(true);
+    expect(result.url).toBe(MOCK_ALBUM_URL);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('returns found=false when both searches return wrong artist', async () => {
+  it('falls back to track when no album found — returns track URL', async () => {
     fetchMock
-      .mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Wrong Artist'))
-      .mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Wrong Artist'));
+      .mockResponseOnce(albumResponse(null))           // exact album miss
+      .mockResponseOnce(albumResponse(null))           // fuzzy album miss
+      .mockResponseOnce(trackResponse(MOCK_TRACK_ID, 'Manola')); // exact track hit
+    const result = await search('Manola', 'U R Automatic');
+    expect(result.found).toBe(true);
+    expect(result.url).toBe(MOCK_TRACK_URL);
+  });
+
+  it('falls back to fuzzy track when exact track also misses', async () => {
+    fetchMock
+      .mockResponseOnce(albumResponse(null))
+      .mockResponseOnce(albumResponse(null))
+      .mockResponseOnce(trackResponse(null))
+      .mockResponseOnce(trackResponse(MOCK_TRACK_ID, 'Manola'));
+    const result = await search('Manola', 'U R Automatic');
+    expect(result.found).toBe(true);
+    expect(result.url).toBe(MOCK_TRACK_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('returns found=false when artist name does not match', async () => {
+    fetchMock
+      .mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Guture'))
+      .mockResponseOnce(albumResponse(null))
+      .mockResponseOnce(trackResponse(null))
+      .mockResponseOnce(trackResponse(null));
     const result = await search('Gutter Culture', 'Some Album');
     expect(result.found).toBe(false);
   });
 
-  it('returns found=false when both searches return nothing', async () => {
+  it('returns found=false when all four searches return nothing', async () => {
     fetchMock
       .mockResponseOnce(albumResponse(null))
-      .mockResponseOnce(albumResponse(null));
+      .mockResponseOnce(albumResponse(null))
+      .mockResponseOnce(trackResponse(null))
+      .mockResponseOnce(trackResponse(null));
     const result = await search('Nonexistent', 'Nothing');
     expect(result.found).toBe(false);
     expect(result.url).toBeNull();
@@ -118,7 +140,7 @@ describe('search', () => {
     expect(result.found).toBe(false);
   }, 10000);
 
-  it('uses correct query format for exact search', async () => {
+  it('uses correct query format for exact album search', async () => {
     fetchMock.mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Pink Floyd'));
     await search('Pink Floyd', 'The Wall');
     const url = new URL(fetchMock.mock.calls[0][0]);
@@ -126,12 +148,24 @@ describe('search', () => {
     expect(url.searchParams.get('type')).toBe('album');
   });
 
-  it('uses artist-constrained fuzzy query on fallback', async () => {
+  it('uses artist-constrained fuzzy query on album fallback', async () => {
     fetchMock
       .mockResponseOnce(albumResponse(null))
       .mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Pink Floyd'));
     await search('Pink Floyd', 'The Wall');
     const url = new URL(fetchMock.mock.calls[1][0]);
     expect(url.searchParams.get('q')).toBe('artist:Pink Floyd The Wall');
+    expect(url.searchParams.get('type')).toBe('album');
+  });
+
+  it('uses correct query format for exact track search', async () => {
+    fetchMock
+      .mockResponseOnce(albumResponse(null))
+      .mockResponseOnce(albumResponse(null))
+      .mockResponseOnce(trackResponse(MOCK_TRACK_ID, 'Manola'));
+    await search('Manola', 'U R Automatic');
+    const url = new URL(fetchMock.mock.calls[2][0]);
+    expect(url.searchParams.get('q')).toBe('artist:Manola track:U R Automatic');
+    expect(url.searchParams.get('type')).toBe('track');
   });
 });
