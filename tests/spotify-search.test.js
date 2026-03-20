@@ -168,4 +168,25 @@ describe('search', () => {
     expect(url.searchParams.get('q')).toBe('artist:Manola track:U R Automatic');
     expect(url.searchParams.get('type')).toBe('track');
   });
+
+  it('strips trailing EP suffix from title before searching', async () => {
+    fetchMock.mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Charlotte De Witte'));
+    await search('Charlotte De Witte', 'Roar EP');
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get('q')).toBe('artist:Charlotte De Witte album:Roar');
+  });
+
+  it('strips trailing LP suffix from title before searching', async () => {
+    fetchMock.mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Some Artist'));
+    await search('Some Artist', 'Great Album LP');
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get('q')).toBe('artist:Some Artist album:Great Album');
+  });
+
+  it('does not strip EP when it is part of the title', async () => {
+    fetchMock.mockResponseOnce(albumResponse(MOCK_ALBUM_ID, 'Some Artist'));
+    await search('Some Artist', 'EP');
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get('q')).toBe('artist:Some Artist album:EP');
+  });
 });

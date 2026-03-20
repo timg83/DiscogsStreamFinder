@@ -139,28 +139,37 @@ function artistMatches(searched, albumArtists) {
   return albumArtists.some((a) => normalize(a.name) === needle);
 }
 
+function normalizeTitle(title) {
+  // Strip trailing EP/LP suffixes common in vinyl listings but absent from Spotify titles.
+  // Keep the original if stripping would leave an empty string (e.g. title is just "EP").
+  const stripped = title.replace(/\s+\b(EP|LP)\b\s*$/i, '').trim();
+  return stripped || title;
+}
+
 export async function search(artist, title) {
   let accessToken = await getValidAccessToken();
   if (!accessToken) return { found: false, url: null };
 
+  const searchTitle = normalizeTitle(title);
+
   async function trySearch() {
     // 1. Exact album: both artist and album fields constrained
-    const exactAlbum = await searchSpotify(`artist:${artist} album:${title}`, 'album', accessToken);
+    const exactAlbum = await searchSpotify(`artist:${artist} album:${searchTitle}`, 'album', accessToken);
     if (exactAlbum && artistMatches(artist, exactAlbum.artists)) {
       return { found: true, url: `https://open.spotify.com/album/${exactAlbum.id}` };
     }
     // 2. Fuzzy album: artist field constrained, title is free text
-    const fuzzyAlbum = await searchSpotify(`artist:${artist} ${title}`, 'album', accessToken);
+    const fuzzyAlbum = await searchSpotify(`artist:${artist} ${searchTitle}`, 'album', accessToken);
     if (fuzzyAlbum && artistMatches(artist, fuzzyAlbum.artists)) {
       return { found: true, url: `https://open.spotify.com/album/${fuzzyAlbum.id}` };
     }
     // 3. Exact track: for singles and compilation tracks not available as album
-    const exactTrack = await searchSpotify(`artist:${artist} track:${title}`, 'track', accessToken);
+    const exactTrack = await searchSpotify(`artist:${artist} track:${searchTitle}`, 'track', accessToken);
     if (exactTrack && artistMatches(artist, exactTrack.artists)) {
       return { found: true, url: `https://open.spotify.com/track/${exactTrack.id}` };
     }
     // 4. Fuzzy track
-    const fuzzyTrack = await searchSpotify(`artist:${artist} ${title}`, 'track', accessToken);
+    const fuzzyTrack = await searchSpotify(`artist:${artist} ${searchTitle}`, 'track', accessToken);
     if (fuzzyTrack && artistMatches(artist, fuzzyTrack.artists)) {
       return { found: true, url: `https://open.spotify.com/track/${fuzzyTrack.id}` };
     }
