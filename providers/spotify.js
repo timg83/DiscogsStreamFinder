@@ -1,7 +1,7 @@
 import { generateCodeVerifier, generateCodeChallenge } from '../utils/pkce.js';
 
 // Replace with your Spotify Developer App client_id (see Task 12)
-export const CLIENT_ID = 'YOUR_SPOTIFY_CLIENT_ID';
+export const CLIENT_ID = '8afea718331f41f88e0a11aa9ed16e3c';
 
 const TOKEN_KEYS = {
   accessToken: 'spotify_access_token',
@@ -70,6 +70,10 @@ async function getValidAccessToken() {
 
 // ── Spotify API search ─────────────────────────────────────────────────────
 
+/**
+ * Returns { id, artists: [{name}] } on success, null when not found,
+ * throws on 401 or transient errors (5xx, exhausted retries).
+ */
 async function searchSpotify(query, accessToken) {
   const url = new URL('https://api.spotify.com/v1/search');
   url.searchParams.set('q', query);
@@ -94,7 +98,7 @@ async function searchSpotify(query, accessToken) {
         return null; // malformed response — fail silently
       }
       const album = data.albums?.items?.[0];
-      return album ? `https://open.spotify.com/album/${album.id}` : null;
+      return album ? { id: album.id, artists: album.artists ?? [] } : null;
     }
 
     if (res.status === 429) {
@@ -118,15 +122,32 @@ async function searchSpotify(query, accessToken) {
   throw Object.assign(new Error('Too Many Requests'), { transient: true });
 }
 
+/**
+ * Returns true when the searched artist name matches one of the album's artists.
+ * Normalises both strings (lowercase, strip non-alphanumeric) before comparing.
+ */
+function artistMatches(searched, albumArtists) {
+  if (!albumArtists || albumArtists.length === 0) return false;
+  const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const needle = normalize(searched);
+  return albumArtists.some((a) => normalize(a.name) === needle);
+}
+
 export async function search(artist, title) {
   let accessToken = await getValidAccessToken();
   if (!accessToken) return { found: false, url: null };
 
   async function trySearch() {
-    const exactUrl = await searchSpotify(`artist:${artist} album:${title}`, accessToken);
-    if (exactUrl) return { found: true, url: exactUrl };
-    const fuzzyUrl = await searchSpotify(`${artist} ${title}`, accessToken);
-    if (fuzzyUrl) return { found: true, url: fuzzyUrl };
+    // Exact: both artist and album fields constrained
+    const exact = await searchSpotify(`artist:${artist} album:${title}`, accessToken);
+    if (exact && artistMatches(artist, exact.artists)) {
+      return { found: true, url: `https://open.spotify.com/album/${exact.id}` };
+    }
+    // Fuzzy: artist field constrained, title is free text
+    const fuzzy = await searchSpotify(`artist:${artist} ${title}`, accessToken);
+    if (fuzzy && artistMatches(artist, fuzzy.artists)) {
+      return { found: true, url: `https://open.spotify.com/album/${fuzzy.id}` };
+    }
     return { found: false, url: null };
   }
 
